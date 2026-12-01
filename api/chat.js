@@ -1,15 +1,12 @@
 // =====================================================================
-// Zeta - api/chat.js  (versi pintar + cepat - Free Tier Optimized)
+// Zeta - api/chat.js  (versi stabil + pintar + gratis)
 // Respons streaming (ndjson): {t}, {s}, {e}, {done, cut}  (cocok dengan index.html)
 // Jawaban tetap dan penolakan keamanan dibalas JSON biasa: { text }
 // =====================================================================
 
-// Urutan model resmi Gemini (100% gratis di Google AI Studio Free Tier):
-// Mulai dari Pro (paling pintar & nalar dalam), lalu Flash, lalu Flash-Lite.
-// Bisa diganti di Vercel Environment Variables: GEMINI_MODELS
 const MODELS = process.env.GEMINI_MODELS
   ? process.env.GEMINI_MODELS.split(",").map(s => s.trim()).filter(Boolean)
-  : ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+  : ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"];
 
 const MAKS_PUTARAN = 5;
 const BATAS_WAKTU_ALAT_MS = 30000;
@@ -153,7 +150,6 @@ const KECUALI_DEFENSIF =
   /(cegah|mencegah|lindungi|melindungi|waspada|hindari|menghindari|aman|amankan|keamanan|deteksi|mendeteksi|mengenali|membedakan|lapor|melapor|korban|pulihkan|memulihkan|akun\s*(saya|aku)\s*(di)?(retas|hack|bobol)|dibobol|diretas|dihack|di-hack|pidana|hukum|berita|kasus|ciri)/;
 const KECUALI_EDUKASI =
   /(bahaya|dampak|akibat|efek|kecanduan|rehab|rehabilitasi|berhenti|pulih|konseling|hukum|pidana|bnn|lapor|melapor|berita|kasus|cegah|mencegah|hindari|waspada|sejarah|game|gim|film|novel|cerita|fiksi|sains|edukasi|apa itu)/;
-
 const KECUALI_SITUS =
   /(bahaya|dampak|akibat|efek|kecanduan|rehab|berhenti|pulih|konseling|hukum|pidana|lapor|melapor|berita|kasus|cegah|mencegah|hindari|waspada|edukasi|apa itu|blokir)/;
 
@@ -311,18 +307,16 @@ function sapaanRingan(teks) {
   return /^(hai|halo|hallo|hi|hello|hey|hei|p|woi|pagi|siang|sore|malam|selamat (pagi|siang|sore|malam)|assalamualaikum|assalamu'alaikum|permisi|makasih|terima kasih|thanks|thank you|oke|ok|sip|mantap|wkwk|haha|hehe|apa kabar|gimana kabar|zeta|zet|zeta ai|tes|test|testing|ping|oi)( zeta| kak| bro| min)?$/.test(t);
 }
 
-// Token thinking resmi untuk seri Gemini 2.5 (0 = tanpa mikir/kilat, 2048 = sedang, 8192 = mendalam)
 function anggaranBerpikir(teks, curhat) {
   const t = String(teks || "").toLowerCase();
-  if (curhat) return 2048;
+  if (curhat) return 1024;
   const berat =
     /(buktikan|algoritma|arsitektur|debug|optimasi|integral|turunan|probabilitas|rancang|refactor|review kode|pro dan kontra|kelebihan dan kekurangan|dilema|logika|analisis mendalam|bandingkan secara)/;
-  if (t.length > 1000 || berat.test(t)) return 8192;
+  if (t.length > 1000 || berat.test(t)) return 4096;
   const sederhana = t.length < 75 && !/(analisis|bandingkan|jelaskan|mengapa|kenapa|bagaimana|strategi|kode|coding|hitung|riset|evaluasi)/.test(t);
-  return sederhana ? 512 : 2048;
+  return sederhana ? 0 : 1024;
 }
 
-// Suhu otomatis: rendah (0.25) untuk presisi teknis/hitungan, sedang (0.65) untuk bahasa alami & kreativitas
 function suhuModel(teks, santai) {
   if (santai) return 0.7;
   const t = String(teks || "").toLowerCase();
@@ -641,7 +635,6 @@ function urai_ddg(html) {
   return hasil;
 }
 
-// Pencarian gratis berlapis agar tidak gagal saat IP Vercel diblokir DuckDuckGo HTML utama
 async function cariWebGratis(q) {
   try {
     const html = await ambil("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), false, UA_BROWSER, 4500);
@@ -1178,11 +1171,11 @@ function buatPersonaRingan() {
 
 const SEMENTARA = new Set([408, 429, 500, 502, 503, 504]);
 
-function pesanGalat(status) {
+function pesanGalat(status, detail) {
   if (status === 429) return "Zeta sedang menerima terlalu banyak permintaan. Tunggu sebentar lalu coba lagi ya 😊";
   if (status === 401 || status === 403) return "Layanan AI menolak kunci akses. Periksa GEMINI_API_KEY di Vercel.";
   if (status === 404) return "Model AI tidak ditemukan. Periksa nama model di GEMINI_MODELS.";
-  return "Zeta belum bisa menjawab saat ini. Coba lagi sebentar ya 😊";
+  return "Zeta belum bisa menjawab saat ini" + (detail ? " (" + detail + ")" : "") + ". Coba lagi sebentar ya 😊";
 }
 
 function rapikanPesan(messages) {
@@ -1240,8 +1233,14 @@ async function streamGemini(model, body, kirimTeks, batasAkhir) {
       }
     );
     if (!r.ok) {
-      try { await r.arrayBuffer(); } catch (e) { /* abaikan */ }
-      return { ok: false, status: r.status };
+      let errMsg = "HTTP " + r.status;
+      try {
+        const errJson = await r.json();
+        if (errJson && errJson.error && errJson.error.message) {
+          errMsg = "HTTP " + r.status + ": " + errJson.error.message.slice(0, 100);
+        }
+      } catch (e) { /* abaikan */ }
+      return { ok: false, status: r.status, detail: errMsg };
     }
 
     reader = r.body.getReader();
@@ -1299,8 +1298,6 @@ async function streamGemini(model, body, kirimTeks, batasAkhir) {
   }
 }
 
-// Kalau model tertentu (misal flash-lite) menolak thinkingBudget dengan HTTP 400,
-// otomatis turunkan atau hapus thinkingConfig sambil mempertahankan temperature & maxOutputTokens.
 async function streamAman(model, body, kirimTeks, batasAkhir) {
   let h = await streamGemini(model, body, kirimTeks, batasAkhir);
   const tc = body.generationConfig && body.generationConfig.thinkingConfig;
@@ -1317,6 +1314,7 @@ async function streamDenganCadangan(urutan, body, kirimTeks, batasAkhir) {
   const jeda = [0, 600, 1500];
   let statusSementara = 0;
   let statusLain = 0;
+  let detailAkhir = "";
   for (let ronde = 0; ronde < jeda.length; ronde++) {
     if (jeda[ronde]) {
       if (Date.now() + jeda[ronde] + 8000 > batasAkhir) break;
@@ -1331,15 +1329,17 @@ async function streamDenganCadangan(urutan, body, kirimTeks, batasAkhir) {
         if (e.sudahKirim) throw e;
         adaSementara = true;
         statusSementara = statusSementara || e.status || 503;
+        detailAkhir = e.message || detailAkhir;
         continue;
       }
       if (h.ok) return { hasil: h, dipakai: model };
+      if (h.detail) detailAkhir = h.detail;
       if (SEMENTARA.has(h.status)) { adaSementara = true; statusSementara = h.status; }
       else statusLain = h.status;
     }
     if (!adaSementara) break;
   }
-  return { gagal: { status: statusSementara || statusLain || 0 } };
+  return { gagal: { status: statusSementara || statusLain || 0, detail: detailAkhir } };
 }
 
 /* =====================================================================
@@ -1459,14 +1459,16 @@ module.exports = async (req, res) => {
     });
 
     const systemInstruction = { parts: [{ text: santai ? buatPersonaRingan() : buatPersona(krisis, pembuat, !!kode) }] };
+    const budget = santai ? 0 : anggaranBerpikir(asli, curhat);
     const generationConfig = {
       temperature: suhuModel(asli, santai),
-      maxOutputTokens: santai ? 1024 : 24576,
-      thinkingConfig: { thinkingBudget: santai ? 0 : anggaranBerpikir(asli, curhat) }
+      maxOutputTokens: santai ? 1024 : 24576
     };
+    if (budget > 0) {
+      generationConfig.thinkingConfig = { thinkingBudget: budget };
+    }
 
-    // Sapaan ringan: pakai model cepat dulu supaya kilat; pertanyaan berat: pakai Pro dulu.
-    let urutan = santai ? MODELS.slice().reverse() : MODELS.slice();
+    let urutan = MODELS.slice();
     let matikanAlat = false;
     let finishAkhir = "";
 
@@ -1486,7 +1488,7 @@ module.exports = async (req, res) => {
       }
       if (buka.gagal) {
         const s = buka.gagal.status;
-        return gagal(s === 401 || s === 403 || s === 404 ? 500 : 503, pesanGalat(s));
+        return gagal(s === 401 || s === 403 || s === 404 ? 500 : 503, pesanGalat(s, buka.gagal.detail));
       }
       urutan = [buka.dipakai].concat(urutan.filter(m => m !== buka.dipakai));
 
@@ -1529,6 +1531,6 @@ module.exports = async (req, res) => {
     return res.end();
   } catch (e) {
     console.error("Zeta error:", e);
-    return gagal(500, "Terjadi gangguan");
+    return gagal(500, "Terjadi gangguan: " + (e.message || ""));
   }
 };
