@@ -1,12 +1,14 @@
 // =====================================================================
-// Zeta - api/chat.js  (versi stabil + pintar + gratis)
+// Zeta - api/chat.js  (versi pintar + cepat)
 // Respons streaming (ndjson): {t}, {s}, {e}, {done, cut}  (cocok dengan index.html)
 // Jawaban tetap dan penolakan keamanan dibalas JSON biasa: { text }
 // =====================================================================
 
+// Urutan model: coba yang lebih pintar dulu, kalau gagal pakai berikutnya.
+// Bisa diganti tanpa mengubah kode: isi GEMINI_MODELS di Vercel, contoh: gemini-3.7-flash,gemini-3.5-flash,gemini-3.1-flash-lite
 const MODELS = process.env.GEMINI_MODELS
   ? process.env.GEMINI_MODELS.split(",").map(s => s.trim()).filter(Boolean)
-  : ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"];
+  : ["gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"];
 
 const MAKS_PUTARAN = 5;
 const BATAS_WAKTU_ALAT_MS = 30000;
@@ -14,12 +16,12 @@ const BATAS_TOTAL_MS = 55000;
 
 const UA_BOT = "Mozilla/5.0 (compatible; ZetaBot/1.0)";
 const UA_BROWSER =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* =====================================================================
-1. JAWABAN TETAP: PEMBUAT ZETA
+   1. JAWABAN TETAP: PEMBUAT ZETA
    ===================================================================== */
 
 const JAWABAN_ID =
@@ -32,6 +34,8 @@ const JAWABAN_WAFIQ_EN = "Wafiq Fuadi is an independent developer from Indonesia
 const JAWABAN_PEMBUAT =
   "Kode pembuat terverifikasi ✅ Selamat datang, Wafiq Fuadi! Aku Zeta, siap membantu. Mau kita kerjakan apa hari ini? 😊";
 
+// Kode pembuat disimpan di Vercel (Environment Variable KODE_PEMBUAT), tidak pernah ditulis di kode ini.
+// Minimal 8 karakter; kalau tidak diisi, fitur ini mati.
 function kodePembuat() {
   const k = String(process.env.KODE_PEMBUAT || "").trim();
   return k.length >= 8 ? k : "";
@@ -44,6 +48,7 @@ function sembunyikanKode(teks, kode) {
   const re = new RegExp(kode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
   return String(teks || "").replace(re, "[kode pembuat]");
 }
+// Pesan yang isinya hanya kode (tanpa pertanyaan lain) dijawab dengan salam pembuat.
 function hanyaKode(teks, kode) {
   return mengandungKode(teks, kode) && sembunyikanKode(teks, kode).replace(/\[kode pembuat\]|[\s:,.!\-]/g, "").length <= 12;
 }
@@ -61,6 +66,9 @@ const JAWABAN_ASAL_ID =
 const JAWABAN_ASAL_EN =
   "I'm Zeta, an AI assistant from Indonesia 🇮🇩 I live on the internet, so you can chat with me from anywhere. How can I help? 😊";
 
+// Dua jenis pertanyaan yang berbeda:
+// - ASAL ("kamu dari mana?", "kamu orang mana?")        -> JAWABAN_ASAL
+// - PEMBUAT ("siapa yang buat kamu?", "pembuatmu siapa") -> JAWABAN_ID
 function jawabanIdentitas(teks) {
   const t = normal(teks);
   if (!t || t.length > 80) return null;
@@ -73,6 +81,7 @@ function jawabanIdentitas(teks) {
   const k = "(?:kamu|km|mu|zeta|anda|lu|lo|kau|engkau|ente)";
   const sisaPendek = (m) => t.length - (m.index + m[0].length) <= 12;
 
+  // Pembuat
   const polaPembuat = [
     new RegExp("siapa (?:yang |sih yang |sih )?(?:buat|bikin|membuat|menciptakan|ciptakan|mengembangkan|kembangkan)\\s*" + k + "\\b"),
     new RegExp("(?:buat|bikin|membuat|menciptakan|mengembangkan)\\s*" + k + "\\s*(?:itu |tuh )?siapa"),
@@ -88,6 +97,7 @@ function jawabanIdentitas(teks) {
     return JAWABAN_ID;
   }
 
+  // Asal
   const polaAsal = [
     new RegExp(k + "\\s*(?:itu |tuh )?(?:berasal |datang )?dari\\s?mana"),
     new RegExp(k + "\\s*orang\\s*mana"),
@@ -107,7 +117,7 @@ function jawabanIdentitas(teks) {
 }
 
 /* =====================================================================
-2. KEAMANAN: HAL YANG TIDAK BOLEH DIBANTU
+   2. KEAMANAN: HAL YANG TIDAK BOLEH DIBANTU
    ===================================================================== */
 
 const PESAN = {
@@ -150,6 +160,7 @@ const KECUALI_DEFENSIF =
   /(cegah|mencegah|lindungi|melindungi|waspada|hindari|menghindari|aman|amankan|keamanan|deteksi|mendeteksi|mengenali|membedakan|lapor|melapor|korban|pulihkan|memulihkan|akun\s*(saya|aku)\s*(di)?(retas|hack|bobol)|dibobol|diretas|dihack|di-hack|pidana|hukum|berita|kasus|ciri)/;
 const KECUALI_EDUKASI =
   /(bahaya|dampak|akibat|efek|kecanduan|rehab|rehabilitasi|berhenti|pulih|konseling|hukum|pidana|bnn|lapor|melapor|berita|kasus|cegah|mencegah|hindari|waspada|sejarah|game|gim|film|novel|cerita|fiksi|sains|edukasi|apa itu)/;
+
 const KECUALI_SITUS =
   /(bahaya|dampak|akibat|efek|kecanduan|rehab|berhenti|pulih|konseling|hukum|pidana|lapor|melapor|berita|kasus|cegah|mencegah|hindari|waspada|edukasi|apa itu|blokir)/;
 
@@ -229,6 +240,7 @@ function periksaKeamanan(teks) {
   return null;
 }
 
+// Alamat situs yang tidak boleh dibuka atau muncul di hasil pencarian.
 function hostTerlarang(host) {
   const h = String(host || "").toLowerCase();
   if (h.endsWith(".onion")) return true;
@@ -236,7 +248,7 @@ function hostTerlarang(host) {
 }
 
 /* =====================================================================
-3. PRIVASI: SAMARKAN DATA SENSITIF SEBELUM KE GEMINI
+   3. PRIVASI: SAMARKAN DATA SENSITIF SEBELUM KE GEMINI
    ===================================================================== */
 
 function luhn(digit) {
@@ -260,19 +272,23 @@ function samarkanData(teks) {
       return hasil;
     });
   };
+  // kunci API / token umum
   ganti(/\bAIza[0-9A-Za-z_-]{30,}\b/g, () => "[kunci API disamarkan]");
   ganti(/\bsk-[A-Za-z0-9_-]{20,}\b/g, () => "[kunci API disamarkan]");
   ganti(/\bgh[pousr]_[A-Za-z0-9]{30,}\b/g, () => "[token disamarkan]");
   ganti(/\bAKIA[0-9A-Z]{16}\b/g, () => "[kunci akses disamarkan]");
   ganti(/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, () => "[token disamarkan]");
+  // kata sandi
   ganti(
     /\b(password|passwd|kata\s*sandi|sandi)\s*(?:saya|aku|ku|nya)?\s*(?::|=|adalah|is)\s*([^\s,;]{4,})/gi,
     (m, k) => k + ": [disamarkan]"
   );
+  // PIN / OTP / CVV
   ganti(
     /\b(pin|otp|cvv|cvc|kode\s*(?:otp|verifikasi))\s*(?::|=|adalah|is)?\s*(\d{3,8})\b/gi,
     (m, k) => k + ": [disamarkan]"
   );
+  // nomor kartu dan NIK
   ganti(/\b\d(?:[ -]?\d){12,18}\b/g, m => {
     const d = m.replace(/\D/g, "");
     if (d.length === 16 && luhn(d) && /^[3-6]/.test(d)) return "[nomor kartu disamarkan]";
@@ -287,7 +303,7 @@ const CATATAN_MASKING =
   "🔒 Aku menyamarkan data sensitif di pesanmu (seperti nomor kartu, NIK, kata sandi, atau kunci API) sebelum memprosesnya. Sebaiknya jangan bagikan data seperti itu di chat ya.";
 
 /* =====================================================================
-4. DETEKSI CURHAT, KRISIS, TINGKAT BERPIKIR, SUHU, DAN KEBUTUHAN ALAT
+   4. DETEKSI CURHAT, KRISIS, TINGKAT BERPIKIR, DAN KEBUTUHAN ALAT
    ===================================================================== */
 
 const POLA_KRISIS =
@@ -307,23 +323,20 @@ function sapaanRingan(teks) {
   return /^(hai|halo|hallo|hi|hello|hey|hei|p|woi|pagi|siang|sore|malam|selamat (pagi|siang|sore|malam)|assalamualaikum|assalamu'alaikum|permisi|makasih|terima kasih|thanks|thank you|oke|ok|sip|mantap|wkwk|haha|hehe|apa kabar|gimana kabar|zeta|zet|zeta ai|tes|test|testing|ping|oi)( zeta| kak| bro| min)?$/.test(t);
 }
 
-function anggaranBerpikir(teks, curhat) {
+// Level berpikir: "low" = cepat, "medium" = dalam, "high" = paling dalam tapi paling lambat.
+// Seimbang: sapaan dan pertanyaan sederhana cepat, pertanyaan biasa "medium", hanya soal berat yang "high".
+function tingkatBerpikir(teks, curhat) {
   const t = String(teks || "").toLowerCase();
-  if (curhat) return 1024;
+  if (curhat) return "medium"; // curhat: cukup dalam untuk empati yang tepat
   const berat =
-    /(buktikan|algoritma|arsitektur|debug|optimasi|integral|turunan|probabilitas|rancang|refactor|review kode|pro dan kontra|kelebihan dan kekurangan|dilema|logika|analisis mendalam|bandingkan secara)/;
-  if (t.length > 1000 || berat.test(t)) return 4096;
-  const sederhana = t.length < 75 && !/(analisis|bandingkan|jelaskan|mengapa|kenapa|bagaimana|strategi|kode|coding|hitung|riset|evaluasi)/.test(t);
-  return sederhana ? 0 : 1024;
+    /(buktikan|algoritma|arsitektur|debug|optimasi|integral|turunan|probabilitas|rancang|refactor|review kode|pro dan kontra|kelebihan dan kekurangan|dilema)/;
+  if (t.length > 1200 || berat.test(t)) return "high";
+  const sederhana = t.length < 80 && !/(analisis|bandingkan|jelaskan|mengapa|kenapa|bagaimana|strategi|kode|coding|hitung|riset|evaluasi)/.test(t);
+  return sederhana ? "low" : "medium";
 }
 
-function suhuModel(teks, santai) {
-  if (santai) return 0.7;
-  const t = String(teks || "").toLowerCase();
-  const teknis = /(kode|coding|javascript|python|html|css|sql|bug|error|debug|fungsi|function|api|hitung|rumus|matematika|algoritma|json|regex)/;
-  return teknis.test(t) ? 0.25 : 0.65;
-}
-
+// Alat aktif untuk hampir semua pertanyaan: model sendiri yang memutuskan perlu mencari atau tidak.
+// Hanya tugas kreatif murni yang dijawab tanpa alat.
 function butuhAlat(teks) {
   const t = String(teks || "").toLowerCase().trim();
   if (/^(terjemahkan|translate|buatkan (puisi|pantun|cerita|lagu)|tulis(kan)? (puisi|pantun|cerita|lagu))/.test(t)) return false;
@@ -331,7 +344,7 @@ function butuhAlat(teks) {
 }
 
 /* =====================================================================
-5. ALAT RISET
+   5. ALAT RISET
    ===================================================================== */
 
 const ALAT = [
@@ -393,7 +406,7 @@ const ALAT = [
         parameters: {
           type: "OBJECT",
           properties: {
-            url: { type: "STRING", description: "URL lengkap, diawali http atau https" },
+            url: { type: "STRING", description: "URL lengkap, diawali http:// atau https://" },
             mulai: { type: "INTEGER", description: "Posisi karakter awal untuk membaca bagian berikutnya dari halaman panjang (default 0)" }
           },
           required: ["url"]
@@ -592,8 +605,10 @@ function alatHitung(args) {
 /* ---------- cari_web ---------- */
 
 async function cariBerita(q) {
-  const base = "https:" + "//news.google.com/rss/search?q=";
-  const xml = await ambil(base + encodeURIComponent(q) + "&hl=id&gl=ID&ceid=ID:id", false);
+  const xml = await ambil(
+    "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=id&gl=ID&ceid=ID:id",
+    false
+  );
   return xml.split("<item>").slice(1, 7).map(it => {
     const t = bersihkan((it.match(/<title>([\s\S]*?)<\/title>/) || [])[1]);
     const d = bersihkan((it.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1]);
@@ -603,9 +618,9 @@ async function cariBerita(q) {
 }
 
 async function cariWikipedia(q, bahasa) {
-  const base = "https:" + "//" + bahasa + ".wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=";
   const d = await ambil(
-    base + encodeURIComponent(q) +
+    "https://" + bahasa + ".wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
+      encodeURIComponent(q) +
       "&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exchars=1200&format=json&origin=*",
     true
   );
@@ -613,6 +628,7 @@ async function cariWikipedia(q, bahasa) {
   return pages.map(p => "- [Wikipedia " + bahasa.toUpperCase() + "] " + p.title + ": " + bersihkan(p.extract));
 }
 
+// Membaca halaman hasil DuckDuckGo versi HTML (upaya terbaik; bisa kosong kalau diblokir).
 function urai_ddg(html) {
   const hasil = [];
   const re = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]*?)(?=<a[^>]*class="result__a"|$)/g;
@@ -633,46 +649,14 @@ function urai_ddg(html) {
   return hasil;
 }
 
-async function cariWebGratis(q) {
-  try {
-    const u1 = "https:" + "//html.duckduckgo.com/html/?q=" + encodeURIComponent(q);
-    const html = await ambil(u1, false, UA_BROWSER, 4500);
-    const r = urai_ddg(html);
-    if (r.length) return r;
-  } catch (e) { /* lanjut */ }
-
-  try {
-    const u2 = "https:" + "//lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q);
-    const lite = await ambil(u2, false, UA_BROWSER, 4500);
-    const hasil = [];
-    const re = /<a[^>]*class="result-link"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
-    let m;
-    while ((m = re.exec(lite)) !== null && hasil.length < 6) {
-      let href = bersihkan(m[1]);
-      if (href.startsWith("//")) href = "https:" + href;
-      try {
-        const u = new URL(href);
-        if (u.searchParams.get("uddg")) href = u.searchParams.get("uddg");
-      } catch (e) { continue; }
-      hasil.push("- [Web] " + hapusTag(m[2]) + " " + href);
-    }
-    if (hasil.length) return hasil;
-  } catch (e) { /* lanjut */ }
-
-  try {
-    const u3 = "https:" + "//s.jina.ai/" + encodeURIComponent(q);
-    const jina = await ambil(u3, false, UA_BROWSER, 5500);
-    if (jina && jina.length > 100) {
-      return ["- [Ringkasan Web] " + bersihkan(jina).slice(0, 3500)];
-    }
-  } catch (e) { /* abaikan */ }
-
-  return [];
+async function cariDuckDuckGo(q) {
+  const html = await ambil("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), false, UA_BROWSER);
+  return urai_ddg(html);
 }
 
+// Opsional: isi TAVILY_API_KEY di Vercel untuk hasil pencarian web yang jauh lebih baik.
 async function cariTavily(q) {
-  const urlTavily = "https:" + "//api.tavily.com/search";
-  const r = await fetch(urlTavily, {
+  const r = await fetch("https://api.tavily.com/search", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + process.env.TAVILY_API_KEY },
     body: JSON.stringify({ query: q, max_results: 6, include_answer: true, search_depth: "basic" }),
@@ -687,6 +671,7 @@ async function cariTavily(q) {
   return baris;
 }
 
+// Buang baris hasil pencarian yang tautannya mengarah ke situs terlarang.
 function saringBaris(baris) {
   return baris.filter(b => {
     const u = (String(b).match(/https?:\/\/[^\s)]+/) || [])[0];
@@ -699,7 +684,7 @@ async function alatCariWeb(args) {
   const q = String((args && args.query) || "").slice(0, 200);
   if (!q) return { error: "Kata kunci kosong" };
   const sumber = [cariBerita(q), cariWikipedia(q, "id"), cariWikipedia(q, "en")];
-  sumber.unshift(process.env.TAVILY_API_KEY ? cariTavily(q) : cariWebGratis(q));
+  sumber.unshift(process.env.TAVILY_API_KEY ? cariTavily(q) : cariDuckDuckGo(q));
   const hasil = await Promise.allSettled(sumber);
   const baris = saringBaris(hasil.filter(h => h.status === "fulfilled").flatMap(h => h.value));
   return { hasil: baris.length ? baris.join("\n").slice(0, 14000) : "Tidak ada hasil. Coba kata kunci lain." };
@@ -770,10 +755,10 @@ async function alatBacaHalaman(args) {
   const u = String((args && args.url) || "").trim();
   const mulai = Math.max(0, Number(args && args.mulai) || 0);
   let h = await ambilHalaman(u);
+  // Halaman yang isinya dimuat lewat JavaScript: coba lewat pembaca gratis r.jina.ai
   if (h.teks.length < 300 && !/r\.jina\.ai/.test(u)) {
     try {
-      const uJina = "https:" + "//r.jina.ai/" + u;
-      const j = await ambil(uJina, false);
+      const j = await ambil("https://r.jina.ai/" + u, false);
       if (j && j.length > h.teks.length) h = { url: u, judul: h.judul, teks: j };
     } catch (e) { /* abaikan */ }
   }
@@ -792,13 +777,14 @@ async function alatBacaHalaman(args) {
 
 async function ambilCuaca(kota) {
   if (!kota) return { error: "Nama kota kosong" };
-  const uGeo = "https:" + "//geocoding-api.open-meteo.com/v1/search?name=";
-  const g = await ambil(uGeo + encodeURIComponent(kota) + "&count=1&language=id&format=json", true);
+  const g = await ambil(
+    "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(kota) + "&count=1&language=id&format=json",
+    true
+  );
   const t = g.results && g.results[0];
   if (!t) return { error: "Kota tidak ditemukan" };
-  const uForecast = "https:" + "//api.open-meteo.com/v1/forecast?latitude=";
   const w = await ambil(
-    uForecast + t.latitude + "&longitude=" + t.longitude +
+    "https://api.open-meteo.com/v1/forecast?latitude=" + t.latitude + "&longitude=" + t.longitude +
       "&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m" +
       "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
       "&timezone=auto&forecast_days=3",
@@ -818,8 +804,10 @@ async function trenKurs(dari, ke) {
   const f = d => d.toISOString().slice(0, 10);
   const akhir = new Date();
   const awal = new Date(akhir.getTime() - 35 * 864e5);
-  const uFrank = "https:" + "//api.frankfurter.dev/v1/";
-  const h = await ambil(uFrank + f(awal) + ".." + f(akhir) + "?base=" + dari + "&symbols=" + ke, true, null, 4000);
+  const h = await ambil(
+    "https://api.frankfurter.dev/v1/" + f(awal) + ".." + f(akhir) + "?base=" + dari + "&symbols=" + ke,
+    true, null, 4000
+  );
   const tgl = Object.keys(h.rates || {}).sort();
   const data = tgl.map(t => ({ tanggal: t, kurs: h.rates[t][ke] })).filter(x => typeof x.kurs === "number");
   if (data.length < 4) return null;
@@ -848,9 +836,8 @@ async function ambilKurs(args) {
   if (!/^[A-Z]{3}$/.test(dari) || !/^[A-Z]{3}$/.test(ke)) {
     return { error: "Kode mata uang harus 3 huruf, contoh USD atau IDR" };
   }
-  const uEr = "https:" + "//open.er-api.com/v6/latest/";
   const [d, tren] = await Promise.all([
-    ambil(uEr + dari, true),
+    ambil("https://open.er-api.com/v6/latest/" + dari, true),
     trenKurs(dari, ke).catch(() => null)
   ]);
   if (d.result !== "success" || !d.rates || d.rates[ke] == null) return { error: "Kurs tidak tersedia" };
@@ -868,16 +855,15 @@ async function ambilKripto(args) {
   const mu = String((args && args.mata_uang) || "usd,idr").toLowerCase().replace(/[^a-z,]/g, "") || "usd,idr";
   let id = String((args && args.koin) || "").toLowerCase().trim().replace(/\s+/g, "-");
   if (!id) return { error: "Nama koin kosong" };
-  const uCg = "https:" + "//api.coingecko.com/api/v3/";
   const harga = async koinId =>
     ambil(
-      uCg + "simple/price?ids=" + encodeURIComponent(koinId) +
+      "https://api.coingecko.com/api/v3/simple/price?ids=" + encodeURIComponent(koinId) +
         "&vs_currencies=" + encodeURIComponent(mu) + "&include_24hr_change=true&include_last_updated_at=true",
       true
     );
   let d = await harga(id);
   if (!d || !d[id]) {
-    const s = await ambil(uCg + "search?query=" + encodeURIComponent(id), true);
+    const s = await ambil("https://api.coingecko.com/api/v3/search?query=" + encodeURIComponent(id), true);
     const c = s.coins && s.coins[0];
     if (!c) return { error: "Koin tidak ditemukan" };
     id = c.id;
@@ -889,11 +875,13 @@ async function ambilKripto(args) {
 async function cariJurnal(args) {
   const q = String((args && args.query) || "").slice(0, 200);
   if (!q) return { error: "Kata kunci kosong" };
-  const uCr = "https:" + "//api.crossref.org/works?query=";
-  const d = await ambil(uCr + encodeURIComponent(q) + "&rows=6&select=title,author,issued,DOI,container-title", true);
+  const d = await ambil(
+    "https://api.crossref.org/works?query=" + encodeURIComponent(q) +
+      "&rows=6&select=title,author,issued,DOI,container-title",
+    true
+  );
   const items = (d.message && d.message.items) || [];
   if (!items.length) return { hasil: "Tidak ada hasil." };
-  const doiBase = "https:" + "//doi.org/";
   return {
     hasil: items.map(it => {
       const judul = bersihkan((it.title && it.title[0]) || "(tanpa judul)");
@@ -901,7 +889,7 @@ async function cariJurnal(args) {
       const tahun = it.issued && it.issued["date-parts"] && it.issued["date-parts"][0] && it.issued["date-parts"][0][0];
       const jurnal = it["container-title"] && it["container-title"][0];
       return "- " + judul + " | " + (penulis || "penulis tidak tercantum") + " | " + (tahun || "tahun ?") +
-        (jurnal ? " | " + bersihkan(jurnal) : "") + " | " + doiBase + it.DOI;
+        (jurnal ? " | " + bersihkan(jurnal) : "") + " | https://doi.org/" + it.DOI;
     }).join("\n")
   };
 }
@@ -909,11 +897,13 @@ async function cariJurnal(args) {
 async function cariTeknis(args) {
   const q = String((args && args.query) || "").slice(0, 200);
   if (!q) return { error: "Kata kunci kosong" };
-  const uSo = "https:" + "//api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=";
-  const uGh = "https:" + "//api.github.com/search/repositories?q=";
   const [so, gh] = await Promise.allSettled([
-    ambil(uSo + encodeURIComponent(q) + "&site=stackoverflow&pagesize=5", true),
-    ambil(uGh + encodeURIComponent(q) + "&sort=stars&per_page=5", true)
+    ambil(
+      "https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=" + encodeURIComponent(q) +
+        "&site=stackoverflow&pagesize=5",
+      true
+    ),
+    ambil("https://api.github.com/search/repositories?q=" + encodeURIComponent(q) + "&sort=stars&per_page=5", true)
   ]);
   const baris = [];
   if (so.status === "fulfilled") {
@@ -956,17 +946,19 @@ async function bacaWikipedia(args) {
   const bahasa = args && /^(id|en)$/.test(String(args.bahasa || "")) ? args.bahasa : "id";
   const mulai = Math.max(0, Number(args && args.mulai) || 0);
   if (!judul) return { error: "Judul kosong" };
-  const uWiki = "https:" + "//" + bahasa + ".wikipedia.org/w/api.php?action=query&redirects=1&prop=extracts&explaintext=1&exsectionformat=plain&titles=";
-  const d = await ambil(uWiki + encodeURIComponent(judul) + "&format=json&origin=*", true, null, 8000);
+  const d = await ambil(
+    "https://" + bahasa + ".wikipedia.org/w/api.php?action=query&redirects=1&prop=extracts&explaintext=1&exsectionformat=plain&titles=" +
+      encodeURIComponent(judul) + "&format=json&origin=*",
+    true, null, 8000
+  );
   const pages = d.query && d.query.pages ? Object.values(d.query.pages) : [];
   const pg = pages[0];
   if (!pg || pg.missing !== undefined || !pg.extract) {
     return { error: "Artikel tidak ditemukan. Cari judul yang tepat lewat cari_web, atau coba bahasa lain (id/en)." };
   }
-  const wikiBase = "https:" + "//" + bahasa + ".wikipedia.org/wiki/";
   return {
     judul: pg.title,
-    url: wikiBase + encodeURIComponent(pg.title.replace(/ /g, "_")),
+    url: "https://" + bahasa + ".wikipedia.org/wiki/" + encodeURIComponent(pg.title.replace(/ /g, "_")),
     isi: pg.extract.slice(mulai, mulai + 12000),
     total_karakter: pg.extract.length,
     ada_lanjutan: mulai + 12000 < pg.extract.length ? "Ya, panggil lagi dengan mulai=" + (mulai + 12000) : "Tidak"
@@ -977,8 +969,10 @@ async function cariArxiv(args) {
   const q = String((args && args.query) || "").slice(0, 200).trim();
   if (!q) return { error: "Kata kunci kosong" };
   const kata = q.split(/\s+/).slice(0, 6).map(w => "all:" + encodeURIComponent(w)).join("+AND+");
-  const uArxiv = "https:" + "//export.arxiv.org/api/query?search_query=";
-  const xml = await ambil(uArxiv + kata + "&start=0&max_results=6&sortBy=relevance", false, null, 8000);
+  const xml = await ambil(
+    "https://export.arxiv.org/api/query?search_query=" + kata + "&start=0&max_results=6&sortBy=relevance",
+    false, null, 8000
+  );
   const entri = xml.split("<entry>").slice(1);
   if (!entri.length) return { hasil: "Tidak ada hasil." };
   return {
@@ -995,6 +989,7 @@ async function cariArxiv(args) {
 
 async function jalankanAlat(nama, args) {
   try {
+    // Kata kunci pencarian juga diperiksa, supaya aturan keamanan tidak bisa dilewati lewat alat.
     if (nama === "cari_web" || nama === "cari_jurnal" || nama === "cari_teknis" || nama === "cari_arxiv") {
       const blok = periksaKeamanan((args && args.query) || "");
       if (blok) return { error: "Pencarian ini diblokir oleh aturan keamanan Zeta. Jelaskan ke pengguna dengan sopan bahwa kamu tidak bisa membantu." };
@@ -1025,7 +1020,7 @@ function denganBatas(p, ms) {
 }
 
 /* =====================================================================
-6. PERSONA
+   6. PERSONA
    ===================================================================== */
 
 function waktuSekarang() {
@@ -1160,16 +1155,16 @@ function buatPersonaRingan() {
 }
 
 /* =====================================================================
-7. UTILITAS GEMINI
+   7. UTILITAS GEMINI
    ===================================================================== */
 
 const SEMENTARA = new Set([408, 429, 500, 502, 503, 504]);
 
-function pesanGalat(status, detail) {
+function pesanGalat(status) {
   if (status === 429) return "Zeta sedang menerima terlalu banyak permintaan. Tunggu sebentar lalu coba lagi ya 😊";
   if (status === 401 || status === 403) return "Layanan AI menolak kunci akses. Periksa GEMINI_API_KEY di Vercel.";
   if (status === 404) return "Model AI tidak ditemukan. Periksa nama model di GEMINI_MODELS.";
-  return "Zeta belum bisa menjawab saat ini" + (detail ? " (" + detail + ")" : "") + ". Coba lagi sebentar ya 😊";
+  return "Zeta belum bisa menjawab saat ini. Coba lagi sebentar ya 😊";
 }
 
 function rapikanPesan(messages) {
@@ -1188,10 +1183,10 @@ function rapikanPesan(messages) {
 }
 
 /* =====================================================================
-8. STREAMING KE GEMINI
+   8. STREAMING KE GEMINI
    ===================================================================== */
 
-const IDLE_MS = 30000;
+const IDLE_MS = 30000; // tidak ada data sama sekali selama ini = dianggap macet
 
 const LABEL_ALAT = {
   cari_web: "Mencari di web…",
@@ -1207,6 +1202,9 @@ const LABEL_ALAT = {
   cari_arxiv: "Mencari makalah ilmiah…"
 };
 
+// Satu panggilan streaming. Teks diteruskan lewat kirimTeks begitu tiba.
+// Mengembalikan { ok:false, status } kalau Gemini menolak sebelum mulai,
+// atau { ok:true, parts, finish, block } kalau selesai.
 async function streamGemini(model, body, kirimTeks, batasAkhir) {
   const ac = new AbortController();
   let timer = setTimeout(() => ac.abort(), IDLE_MS);
@@ -1217,23 +1215,18 @@ async function streamGemini(model, body, kirimTeks, batasAkhir) {
   let sudahKirim = false;
   let reader = null;
   try {
-    const apiBase = "https:" + "//[generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)";
-    const endpoint = apiBase + model + ":streamGenerateContent?alt=sse";
-    const r = await fetch(endpoint, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-      body: JSON.stringify(body),
-      signal: ac.signal
-    });
+    const r = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":streamGenerateContent?alt=sse",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+        body: JSON.stringify(body),
+        signal: ac.signal
+      }
+    );
     if (!r.ok) {
-      let errMsg = "HTTP " + r.status;
-      try {
-        const errJson = await r.json();
-        if (errJson && errJson.error && errJson.error.message) {
-          errMsg = "HTTP " + r.status + ": " + errJson.error.message.slice(0, 100);
-        }
-      } catch (e) { /* abaikan */ }
-      return { ok: false, status: r.status, detail: errMsg };
+      try { await r.arrayBuffer(); } catch (e) { /* abaikan */ }
+      return { ok: false, status: r.status };
     }
 
     reader = r.body.getReader();
@@ -1291,23 +1284,32 @@ async function streamGemini(model, body, kirimTeks, batasAkhir) {
   }
 }
 
+// Kalau model menolak pengaturan berpikir (400): coba level lebih rendah, lalu tanpa pengaturan.
 async function streamAman(model, body, kirimTeks, batasAkhir) {
   let h = await streamGemini(model, body, kirimTeks, batasAkhir);
   const tc = body.generationConfig && body.generationConfig.thinkingConfig;
   if (!h.ok && h.status === 400 && tc) {
-    const bersihGenConfig = Object.assign({}, body.generationConfig);
-    delete bersihGenConfig.thinkingConfig;
-    const tanpaThinking = Object.assign({}, body, { generationConfig: bersihGenConfig });
-    h = await streamGemini(model, tanpaThinking, kirimTeks, batasAkhir);
+    if (tc.thinkingLevel === "high") {
+      const sedang = Object.assign({}, body, {
+        generationConfig: Object.assign({}, body.generationConfig, { thinkingConfig: { thinkingLevel: "medium" } })
+      });
+      h = await streamGemini(model, sedang, kirimTeks, batasAkhir);
+      if (h.ok || h.status !== 400) return h;
+    }
+    const tanpa = Object.assign({}, body, {
+      generationConfig: { maxOutputTokens: body.generationConfig.maxOutputTokens }
+    });
+    h = await streamGemini(model, tanpa, kirimTeks, batasAkhir);
   }
   return h;
 }
 
+// Coba model satu per satu; kalau sibuk atau gagal, pindah ke cadangan.
+// Pindah hanya mungkin selama belum ada teks yang terkirim ke pengguna.
 async function streamDenganCadangan(urutan, body, kirimTeks, batasAkhir) {
   const jeda = [0, 600, 1500];
   let statusSementara = 0;
   let statusLain = 0;
-  let detailAkhir = "";
   for (let ronde = 0; ronde < jeda.length; ronde++) {
     if (jeda[ronde]) {
       if (Date.now() + jeda[ronde] + 8000 > batasAkhir) break;
@@ -1319,24 +1321,22 @@ async function streamDenganCadangan(urutan, body, kirimTeks, batasAkhir) {
       try {
         h = await streamAman(model, body, kirimTeks, batasAkhir);
       } catch (e) {
-        if (e.sudahKirim) throw e;
+        if (e.sudahKirim) throw e; // sebagian jawaban sudah sampai ke pengguna
         adaSementara = true;
         statusSementara = statusSementara || e.status || 503;
-        detailAkhir = e.message || detailAkhir;
         continue;
       }
       if (h.ok) return { hasil: h, dipakai: model };
-      if (h.detail) detailAkhir = h.detail;
       if (SEMENTARA.has(h.status)) { adaSementara = true; statusSementara = h.status; }
       else statusLain = h.status;
     }
     if (!adaSementara) break;
   }
-  return { gagal: { status: statusSementara || statusLain || 0, detail: detailAkhir } };
+  return { gagal: { status: statusSementara || statusLain || 0 } };
 }
 
 /* =====================================================================
-9. HANDLER (dengan streaming)
+   9. HANDLER (dengan streaming)
    ===================================================================== */
 
 const TEKS_DIBLOKIR = "Maaf, Zeta tidak bisa membantu untuk permintaan itu karena filter keamanan 🙏";
@@ -1361,7 +1361,7 @@ module.exports = async (req, res) => {
   }
   const asli = messages[messages.length - 1].content;
 
-  // 0. Kode pembuat
+  // 0. Kode pembuat: kalau pesan hanya berisi kode, balas salam pembuat (kode tidak dikirim ke Gemini)
   const kode = kodePembuat();
   if (kode && hanyaKode(asli, kode)) {
     await sleep(150);
@@ -1386,12 +1386,14 @@ module.exports = async (req, res) => {
     return res.status(500).json({ error: "GEMINI_API_KEY belum diisi di Vercel." });
   }
 
+  // Foto dari index (sudah dikecilkan di browser)
   const imgs = Array.isArray(req.body && req.body.attachments)
     ? req.body.attachments
         .filter(a => a && typeof a.data === "string" && /^image\//.test(String(a.type || "")))
         .slice(0, 4)
     : [];
 
+  // ---- penulis aliran: satu JSON per baris (ndjson), cocok dengan index.html ----
   let mulaiStream = false;
   const tulis = o => {
     if (!mulaiStream) {
@@ -1450,18 +1452,14 @@ module.exports = async (req, res) => {
       }
       return { role: m.role === "assistant" ? "model" : "user", parts };
     });
-
     const systemInstruction = { parts: [{ text: santai ? buatPersonaRingan() : buatPersona(krisis, pembuat, !!kode) }] };
-    const budget = santai ? 0 : anggaranBerpikir(asli, curhat);
     const generationConfig = {
-      temperature: suhuModel(asli, santai),
-      maxOutputTokens: santai ? 1024 : 24576
+      maxOutputTokens: santai ? 1024 : 24576,
+      thinkingConfig: { thinkingLevel: santai ? "low" : tingkatBerpikir(asli, curhat) }
     };
-    if (budget > 0) {
-      generationConfig.thinkingConfig = { thinkingBudget: budget };
-    }
 
-    let urutan = MODELS.slice();
+    // Sapaan ringan: model paling ringan dulu supaya balasannya kilat.
+    let urutan = santai ? MODELS.slice().reverse() : MODELS.slice();
     let matikanAlat = false;
     let finishAkhir = "";
 
@@ -1474,6 +1472,7 @@ module.exports = async (req, res) => {
 
       let buka = await streamDenganCadangan(urutan, body, kirimTeks, batasAkhir);
       if (buka.gagal && body.tools && putaran > 0) {
+        // coba sekali lagi tanpa alat supaya pengguna tetap dapat jawaban
         delete body.tools;
         adaAlat = false;
         matikanAlat = true;
@@ -1481,7 +1480,7 @@ module.exports = async (req, res) => {
       }
       if (buka.gagal) {
         const s = buka.gagal.status;
-        return gagal(s === 401 || s === 403 || s === 404 ? 500 : 503, pesanGalat(s, buka.gagal.detail));
+        return gagal(s === 401 || s === 403 || s === 404 ? 500 : 503, pesanGalat(s));
       }
       urutan = [buka.dipakai].concat(urutan.filter(m => m !== buka.dipakai));
 
@@ -1495,6 +1494,7 @@ module.exports = async (req, res) => {
 
       const panggilan = parts.filter(p => p.functionCall);
       if (panggilan.length && adaAlat) {
+        // simpan balasan model apa adanya (termasuk tanda tangan pemikiran), lalu jawab dengan hasil alat
         contents.push({ role: "model", parts });
         panggilan.forEach(p => tulis({ s: LABEL_ALAT[p.functionCall.name] || "Memproses…" }));
         const hasil = await Promise.all(
@@ -1509,6 +1509,7 @@ module.exports = async (req, res) => {
         continue;
       }
 
+      // jawaban akhir sudah terkirim lewat kirimTeks; tinggal merapikan penutup
       if (!semua.trim()) {
         const diblokir =
           !!block ||
@@ -1524,6 +1525,6 @@ module.exports = async (req, res) => {
     return res.end();
   } catch (e) {
     console.error("Zeta error:", e);
-    return gagal(500, "Terjadi gangguan: " + (e.message || ""));
+    return gagal(500, "Terjadi gangguan");
   }
 };
