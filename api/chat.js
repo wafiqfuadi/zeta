@@ -393,7 +393,7 @@ const ALAT = [
         parameters: {
           type: "OBJECT",
           properties: {
-            url: { type: "STRING", description: "URL lengkap, diawali http:// atau https://" },
+            url: { type: "STRING", description: "URL lengkap, diawali http atau https" },
             mulai: { type: "INTEGER", description: "Posisi karakter awal untuk membaca bagian berikutnya dari halaman panjang (default 0)" }
           },
           required: ["url"]
@@ -592,10 +592,8 @@ function alatHitung(args) {
 /* ---------- cari_web ---------- */
 
 async function cariBerita(q) {
-  const xml = await ambil(
-    "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=id&gl=ID&ceid=ID:id",
-    false
-  );
+  const base = "https:" + "//news.google.com/rss/search?q=";
+  const xml = await ambil(base + encodeURIComponent(q) + "&hl=id&gl=ID&ceid=ID:id", false);
   return xml.split("<item>").slice(1, 7).map(it => {
     const t = bersihkan((it.match(/<title>([\s\S]*?)<\/title>/) || [])[1]);
     const d = bersihkan((it.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1]);
@@ -605,9 +603,9 @@ async function cariBerita(q) {
 }
 
 async function cariWikipedia(q, bahasa) {
+  const base = "https:" + "//" + bahasa + ".wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=";
   const d = await ambil(
-    "https://" + bahasa + ".wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
-      encodeURIComponent(q) +
+    base + encodeURIComponent(q) +
       "&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exchars=1200&format=json&origin=*",
     true
   );
@@ -637,13 +635,15 @@ function urai_ddg(html) {
 
 async function cariWebGratis(q) {
   try {
-    const html = await ambil("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), false, UA_BROWSER, 4500);
+    const u1 = "https:" + "//html.duckduckgo.com/html/?q=" + encodeURIComponent(q);
+    const html = await ambil(u1, false, UA_BROWSER, 4500);
     const r = urai_ddg(html);
     if (r.length) return r;
-  } catch (e) { /* lanjut ke cadangan gratis */ }
+  } catch (e) { /* lanjut */ }
 
   try {
-    const lite = await ambil("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q), false, UA_BROWSER, 4500);
+    const u2 = "https:" + "//lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q);
+    const lite = await ambil(u2, false, UA_BROWSER, 4500);
     const hasil = [];
     const re = /<a[^>]*class="result-link"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
     let m;
@@ -657,10 +657,11 @@ async function cariWebGratis(q) {
       hasil.push("- [Web] " + hapusTag(m[2]) + " " + href);
     }
     if (hasil.length) return hasil;
-  } catch (e) { /* lanjut ke jina reader search */ }
+  } catch (e) { /* lanjut */ }
 
   try {
-    const jina = await ambil("https://s.jina.ai/" + encodeURIComponent(q), false, UA_BROWSER, 5500);
+    const u3 = "https:" + "//s.jina.ai/" + encodeURIComponent(q);
+    const jina = await ambil(u3, false, UA_BROWSER, 5500);
     if (jina && jina.length > 100) {
       return ["- [Ringkasan Web] " + bersihkan(jina).slice(0, 3500)];
     }
@@ -670,7 +671,8 @@ async function cariWebGratis(q) {
 }
 
 async function cariTavily(q) {
-  const r = await fetch("https://api.tavily.com/search", {
+  const urlTavily = "https:" + "//api.tavily.com/search";
+  const r = await fetch(urlTavily, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + process.env.TAVILY_API_KEY },
     body: JSON.stringify({ query: q, max_results: 6, include_answer: true, search_depth: "basic" }),
@@ -770,7 +772,8 @@ async function alatBacaHalaman(args) {
   let h = await ambilHalaman(u);
   if (h.teks.length < 300 && !/r\.jina\.ai/.test(u)) {
     try {
-      const j = await ambil("https://r.jina.ai/" + u, false);
+      const uJina = "https:" + "//r.jina.ai/" + u;
+      const j = await ambil(uJina, false);
       if (j && j.length > h.teks.length) h = { url: u, judul: h.judul, teks: j };
     } catch (e) { /* abaikan */ }
   }
@@ -789,14 +792,13 @@ async function alatBacaHalaman(args) {
 
 async function ambilCuaca(kota) {
   if (!kota) return { error: "Nama kota kosong" };
-  const g = await ambil(
-    "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(kota) + "&count=1&language=id&format=json",
-    true
-  );
+  const uGeo = "https:" + "//geocoding-api.open-meteo.com/v1/search?name=";
+  const g = await ambil(uGeo + encodeURIComponent(kota) + "&count=1&language=id&format=json", true);
   const t = g.results && g.results[0];
   if (!t) return { error: "Kota tidak ditemukan" };
+  const uForecast = "https:" + "//api.open-meteo.com/v1/forecast?latitude=";
   const w = await ambil(
-    "https://api.open-meteo.com/v1/forecast?latitude=" + t.latitude + "&longitude=" + t.longitude +
+    uForecast + t.latitude + "&longitude=" + t.longitude +
       "&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m" +
       "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
       "&timezone=auto&forecast_days=3",
@@ -816,10 +818,8 @@ async function trenKurs(dari, ke) {
   const f = d => d.toISOString().slice(0, 10);
   const akhir = new Date();
   const awal = new Date(akhir.getTime() - 35 * 864e5);
-  const h = await ambil(
-    "https://api.frankfurter.dev/v1/" + f(awal) + ".." + f(akhir) + "?base=" + dari + "&symbols=" + ke,
-    true, null, 4000
-  );
+  const uFrank = "https:" + "//api.frankfurter.dev/v1/";
+  const h = await ambil(uFrank + f(awal) + ".." + f(akhir) + "?base=" + dari + "&symbols=" + ke, true, null, 4000);
   const tgl = Object.keys(h.rates || {}).sort();
   const data = tgl.map(t => ({ tanggal: t, kurs: h.rates[t][ke] })).filter(x => typeof x.kurs === "number");
   if (data.length < 4) return null;
@@ -848,8 +848,9 @@ async function ambilKurs(args) {
   if (!/^[A-Z]{3}$/.test(dari) || !/^[A-Z]{3}$/.test(ke)) {
     return { error: "Kode mata uang harus 3 huruf, contoh USD atau IDR" };
   }
+  const uEr = "https:" + "//open.er-api.com/v6/latest/";
   const [d, tren] = await Promise.all([
-    ambil("https://open.er-api.com/v6/latest/" + dari, true),
+    ambil(uEr + dari, true),
     trenKurs(dari, ke).catch(() => null)
   ]);
   if (d.result !== "success" || !d.rates || d.rates[ke] == null) return { error: "Kurs tidak tersedia" };
@@ -867,15 +868,16 @@ async function ambilKripto(args) {
   const mu = String((args && args.mata_uang) || "usd,idr").toLowerCase().replace(/[^a-z,]/g, "") || "usd,idr";
   let id = String((args && args.koin) || "").toLowerCase().trim().replace(/\s+/g, "-");
   if (!id) return { error: "Nama koin kosong" };
+  const uCg = "https:" + "//api.coingecko.com/api/v3/";
   const harga = async koinId =>
     ambil(
-      "https://api.coingecko.com/api/v3/simple/price?ids=" + encodeURIComponent(koinId) +
+      uCg + "simple/price?ids=" + encodeURIComponent(koinId) +
         "&vs_currencies=" + encodeURIComponent(mu) + "&include_24hr_change=true&include_last_updated_at=true",
       true
     );
   let d = await harga(id);
   if (!d || !d[id]) {
-    const s = await ambil("https://api.coingecko.com/api/v3/search?query=" + encodeURIComponent(id), true);
+    const s = await ambil(uCg + "search?query=" + encodeURIComponent(id), true);
     const c = s.coins && s.coins[0];
     if (!c) return { error: "Koin tidak ditemukan" };
     id = c.id;
@@ -887,13 +889,11 @@ async function ambilKripto(args) {
 async function cariJurnal(args) {
   const q = String((args && args.query) || "").slice(0, 200);
   if (!q) return { error: "Kata kunci kosong" };
-  const d = await ambil(
-    "https://api.crossref.org/works?query=" + encodeURIComponent(q) +
-      "&rows=6&select=title,author,issued,DOI,container-title",
-    true
-  );
+  const uCr = "https:" + "//api.crossref.org/works?query=";
+  const d = await ambil(uCr + encodeURIComponent(q) + "&rows=6&select=title,author,issued,DOI,container-title", true);
   const items = (d.message && d.message.items) || [];
   if (!items.length) return { hasil: "Tidak ada hasil." };
+  const doiBase = "https:" + "//doi.org/";
   return {
     hasil: items.map(it => {
       const judul = bersihkan((it.title && it.title[0]) || "(tanpa judul)");
@@ -901,7 +901,7 @@ async function cariJurnal(args) {
       const tahun = it.issued && it.issued["date-parts"] && it.issued["date-parts"][0] && it.issued["date-parts"][0][0];
       const jurnal = it["container-title"] && it["container-title"][0];
       return "- " + judul + " | " + (penulis || "penulis tidak tercantum") + " | " + (tahun || "tahun ?") +
-        (jurnal ? " | " + bersihkan(jurnal) : "") + " | https://doi.org/" + it.DOI;
+        (jurnal ? " | " + bersihkan(jurnal) : "") + " | " + doiBase + it.DOI;
     }).join("\n")
   };
 }
@@ -909,13 +909,11 @@ async function cariJurnal(args) {
 async function cariTeknis(args) {
   const q = String((args && args.query) || "").slice(0, 200);
   if (!q) return { error: "Kata kunci kosong" };
+  const uSo = "https:" + "//api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=";
+  const uGh = "https:" + "//api.github.com/search/repositories?q=";
   const [so, gh] = await Promise.allSettled([
-    ambil(
-      "https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=" + encodeURIComponent(q) +
-        "&site=stackoverflow&pagesize=5",
-      true
-    ),
-    ambil("https://api.github.com/search/repositories?q=" + encodeURIComponent(q) + "&sort=stars&per_page=5", true)
+    ambil(uSo + encodeURIComponent(q) + "&site=stackoverflow&pagesize=5", true),
+    ambil(uGh + encodeURIComponent(q) + "&sort=stars&per_page=5", true)
   ]);
   const baris = [];
   if (so.status === "fulfilled") {
@@ -958,19 +956,17 @@ async function bacaWikipedia(args) {
   const bahasa = args && /^(id|en)$/.test(String(args.bahasa || "")) ? args.bahasa : "id";
   const mulai = Math.max(0, Number(args && args.mulai) || 0);
   if (!judul) return { error: "Judul kosong" };
-  const d = await ambil(
-    "https://" + bahasa + ".wikipedia.org/w/api.php?action=query&redirects=1&prop=extracts&explaintext=1&exsectionformat=plain&titles=" +
-      encodeURIComponent(judul) + "&format=json&origin=*",
-    true, null, 8000
-  );
+  const uWiki = "https:" + "//" + bahasa + ".wikipedia.org/w/api.php?action=query&redirects=1&prop=extracts&explaintext=1&exsectionformat=plain&titles=";
+  const d = await ambil(uWiki + encodeURIComponent(judul) + "&format=json&origin=*", true, null, 8000);
   const pages = d.query && d.query.pages ? Object.values(d.query.pages) : [];
   const pg = pages[0];
   if (!pg || pg.missing !== undefined || !pg.extract) {
     return { error: "Artikel tidak ditemukan. Cari judul yang tepat lewat cari_web, atau coba bahasa lain (id/en)." };
   }
+  const wikiBase = "https:" + "//" + bahasa + ".wikipedia.org/wiki/";
   return {
     judul: pg.title,
-    url: "https://" + bahasa + ".wikipedia.org/wiki/" + encodeURIComponent(pg.title.replace(/ /g, "_")),
+    url: wikiBase + encodeURIComponent(pg.title.replace(/ /g, "_")),
     isi: pg.extract.slice(mulai, mulai + 12000),
     total_karakter: pg.extract.length,
     ada_lanjutan: mulai + 12000 < pg.extract.length ? "Ya, panggil lagi dengan mulai=" + (mulai + 12000) : "Tidak"
@@ -981,10 +977,8 @@ async function cariArxiv(args) {
   const q = String((args && args.query) || "").slice(0, 200).trim();
   if (!q) return { error: "Kata kunci kosong" };
   const kata = q.split(/\s+/).slice(0, 6).map(w => "all:" + encodeURIComponent(w)).join("+AND+");
-  const xml = await ambil(
-    "https://export.arxiv.org/api/query?search_query=" + kata + "&start=0&max_results=6&sortBy=relevance",
-    false, null, 8000
-  );
+  const uArxiv = "https:" + "//export.arxiv.org/api/query?search_query=";
+  const xml = await ambil(uArxiv + kata + "&start=0&max_results=6&sortBy=relevance", false, null, 8000);
   const entri = xml.split("<entry>").slice(1);
   if (!entri.length) return { hasil: "Tidak ada hasil." };
   return {
@@ -1223,15 +1217,14 @@ async function streamGemini(model, body, kirimTeks, batasAkhir) {
   let sudahKirim = false;
   let reader = null;
   try {
-    const r = await fetch(
-      "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)" + model + ":streamGenerateContent?alt=sse",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-        body: JSON.stringify(body),
-        signal: ac.signal
-      }
-    );
+    const apiBase = "https:" + "//[generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)";
+    const endpoint = apiBase + model + ":streamGenerateContent?alt=sse";
+    const r = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+      body: JSON.stringify(body),
+      signal: ac.signal
+    });
     if (!r.ok) {
       let errMsg = "HTTP " + r.status;
       try {
