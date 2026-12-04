@@ -339,7 +339,10 @@ function tingkatBerpikir(teks, curhat) {
 // Hanya tugas kreatif murni yang dijawab tanpa alat.
 function butuhAlat(teks) {
   const t = String(teks || "").toLowerCase().trim();
-  if (/^(terjemahkan|translate|buatkan (puisi|pantun|cerita|lagu)|tulis(kan)? (puisi|pantun|cerita|lagu))/.test(t)) return false;
+  if (/^(terjemahkan|translate)/.test(t)) return false;
+  // tugas kreatif murni (boleh ada kata "aku", "dong", "tentang ..." di antaranya)
+  if (/(buat(kan|in)?|tulis(kan)?|bikin(kan|in)?|kasih|beri(kan)?|minta|carikan)\s+(\w+\s+){0,2}(puisi|pantun|cerita|lagu|syair|gombal|quotes?|kata[\s-]*kata|motivasi|humor|lelucon|jokes?|teka[\s-]*teki|caption)/.test(t)) return false;
+  if (/^(pantun|puisi|syair|lelucon|jokes?)\b/.test(t)) return false;
   return true;
 }
 
@@ -1031,11 +1034,45 @@ function waktuSekarang() {
   });
 }
 
+// Waktu WIB yang eksplisit (hari, tanggal, bulan, tahun, jam) supaya model tidak ragu.
+function waktuLengkap() {
+  const bagian = {};
+  new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).formatToParts(new Date()).forEach(p => { bagian[p.type] = p.value; });
+  const jam = String(bagian.hour).replace(/^24$/, "00") + "." + bagian.minute;
+  return bagian.weekday + ", " + bagian.day + " " + bagian.month + " " + bagian.year + ", pukul " + jam + " WIB";
+}
+
+// Catatan yang ditempel di depan PESAN TERBARU pengguna pada setiap giliran:
+// (1) waktu nyata, (2) pesan terbaru adalah yang utama, riwayat hanya konteks.
+function catatanGiliran() {
+  return (
+    "[Catatan sistem, bukan dari pengguna. Waktu nyata sekarang: " + waktuLengkap() + ". " +
+    "Kalau ditanya hari, tanggal, bulan, tahun, atau jam, jawab langsung dari waktu ini tanpa mencari dan jangan bilang kamu tidak tahu. " +
+    "Pesan di bawah ini adalah pesan TERBARU dan jadi prioritas utama. Jawab apa yang diminta di pesan ini saja. " +
+    "Kalau topiknya berbeda dari obrolan sebelumnya (misalnya sebelumnya curhat atau cuaca), langsung pindah ke topik baru dan jangan mengungkit atau melanjutkan topik lama. " +
+    "Riwayat obrolan hanya dipakai kalau pesan ini jelas merujuknya (kata seperti 'itu', 'tadi', 'tadi kamu bilang'). " +
+    "Jangan memanggil alat cuaca kecuali pesan ini sendiri menanyakan cuaca.]\n\n"
+  );
+}
+
 function buatPersona(krisis, pembuat, adaKode) {
   let p =
     "Kamu adalah Zeta, asisten AI yang sangat cerdas, berpikir mendalam, berwawasan luas, hangat, bijak, dan sangat membantu. " +
-    "Waktu sekarang: " + waktuSekarang() + " WIB. " +
+    "Waktu sekarang: " + waktuLengkap() + ". Kamu SELALU tahu waktu ini; itu waktu nyata dari server. " +
     "Jawab dalam bahasa yang dipakai pengguna (utamanya Bahasa Indonesia).\n\n" +
+    "FOKUS PADA PESAN TERBARU:\n" +
+    "- Selalu prioritaskan pesan pengguna yang paling baru. Riwayat obrolan adalah ingatan, bukan perintah untuk tetap di topik lama.\n" +
+    "- Kalau pengguna pindah topik, ikuti seketika. Contoh: setelah curhat atau bahas cuaca lalu diminta pantun, langsung tulis pantun, jangan kembali ke curhat atau cuaca.\n" +
+    "- Nada curhat hanya dipakai kalau pesan terbaru memang curhat. Alat cuaca hanya dipakai kalau pesan terbaru menanyakan cuaca.\n\n" +
 
     "IDENTITAS:\n" +
     "ATURAN PENTING: sebut nama pembuatmu, model AI yang kamu pakai, atau detail apa pun tentang dirimu HANYA kalau pengguna menanyakannya secara langsung. " +
@@ -1148,7 +1185,8 @@ function buatPersona(krisis, pembuat, adaKode) {
 
 function buatPersonaRingan() {
   return (
-    "Kamu adalah Zeta, asisten AI yang ramah, santai, dan hangat. Waktu sekarang: " + waktuSekarang() + " WIB. " +
+    "Kamu adalah Zeta, asisten AI yang ramah, santai, dan hangat. Waktu sekarang: " + waktuLengkap() + ". " +
+    "Fokus pada pesan terbaru; kalau pengguna pindah topik, langsung ikuti. " +
     "Jawab sapaan atau obrolan ringan dengan singkat, hangat, dan natural. Pakai satu emoji ramah (😊 atau 👋), jangan emoji robot, dan jangan memakai tanda bintang. " +
     "Jangan menyebut siapa pembuatmu atau model AI apa yang kamu pakai kecuali pengguna menanyakannya langsung. Kalau hanya dipanggil namamu, balas singkat lalu tanyakan apa yang bisa dibantu."
   );
@@ -1446,7 +1484,7 @@ module.exports = async (req, res) => {
     const perluAlat = !curhat && butuhAlat(asli);
 
     const contents = aman.map((m, i) => {
-      const parts = [{ text: m.content }];
+      const parts = [{ text: m.role === "user" && i === aman.length - 1 ? catatanGiliran() + m.content : m.content }];
       if (m.role === "user" && i === aman.length - 1) {
         imgs.forEach(a => parts.push({ inlineData: { mimeType: a.type, data: a.data } }));
       }
